@@ -1,0 +1,10 @@
+{
+  "name": "本機記帳簿",
+  "short_name": "記帳簿",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f5f0",
+  "theme_color": "#2f3a33",
+  "description": "本機瀏覽器記帳工具，支援收入、支出、收據與發票整理。",
+  "icons": []
+}

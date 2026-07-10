@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>本機記帳簿</title>
+  <meta name="description" content="本機瀏覽器記帳工具，支援內帳、外帳、會計科目、收據與發票附件管理，可部署於 GitHub Pages。" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">Local only</p>
+      <h1>本機記帳簿</h1>
+      <p class="sub">資料只保存在目前瀏覽器。流水帳使用 localStorage，附件使用 IndexedDB；GitHub Pages 只提供程式頁面。</p>
+    </div>
+    <div class="hero-actions">
+      <button id="exportCsvBtn" class="primary">匯出完整 CSV</button>
+      <button id="exportTaxCsvBtn">匯出外帳 CSV</button>
+      <button id="exportInternalCsvBtn">匯出內帳 CSV</button>
+      <button id="exportJsonBtn">備份 JSON</button>
+      <label class="file-btn">匯入 JSON<input id="importJsonInput" type="file" accept="application/json" hidden></label>
+    </div>
+  </header>
+
+  <main>
+    <section class="card business-card">
+      <div>
+        <h2>商號資料</h2>
+        <p>外帳用於稅務與會計師整理；內帳用於實際經營分析。兩者不得做成互相矛盾的兩套帳。</p>
+      </div>
+      <div class="grid two">
+        <label>營業人名稱<input id="bizName" placeholder="公司或工作室名稱"></label>
+        <label>統一編號<input id="bizBan" placeholder="可空白"></label>
+        <label>稅籍型態
+          <select id="taxMode">
+            <option value="small">小規模／免用統一發票</option>
+            <option value="invoice">使用統一發票</option>
+            <option value="unknown">尚未核定／待確認</option>
+          </select>
+        </label>
+        <label>年度<input id="yearFilter" type="number" min="2024" max="2099"></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <div>
+          <h2>本機資料模式</h2>
+          <p>不需登入、不連外部資料庫。更換瀏覽器、清除網站資料或更換裝置前，請先匯出 JSON 備份。</p>
+        </div>
+        <span class="pill">Local only</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>新增一筆</h2>
+      <form id="entryForm">
+        <div class="grid three">
+          <label>日期<input id="date" type="date" required></label>
+          <label>類型
+            <select id="kind" required>
+              <option value="income">收入</option>
+              <option value="expense">支出</option>
+              <option value="asset">資產/設備</option>
+              <option value="transfer">內部移轉</option>
+            </select>
+          </label>
+          <label>帳務視圖
+            <select id="bookScope">
+              <option value="both">外帳＋內帳</option>
+              <option value="tax">只列外帳</option>
+              <option value="internal">只列內帳</option>
+              <option value="review">待會計確認</option>
+            </select>
+          </label>
+          <label>會計科目<select id="accountCode"></select></label>
+          <label>內帳用途標籤<select id="internalTag"></select></label>
+          <label>憑證類型
+            <select id="voucherType">
+              <option>電子發票</option><option>三聯式發票</option><option>二聯式發票</option><option>收據</option><option>電商交易紀錄</option><option>銀行/刷卡紀錄</option><option>內部憑證</option><option>無憑證待補</option><option>內帳無憑證/無需補件</option>
+            </select>
+          </label>
+          <label>發票/收據號碼<input id="voucherNo" placeholder="例：AB12345678"></label>
+          <label>交易對象<input id="counterparty" placeholder="客戶或廠商名稱"></label>
+          <label>對方統編<input id="counterpartyBan" placeholder="可空白"></label>
+          <label>舊版分類/補充分類<select id="category"></select></label>
+          <label>付款方式
+            <select id="paymentMethod"><option>現金</option><option>轉帳</option><option>刷卡</option><option>LINE Pay</option><option>街口</option><option>平台代收</option><option>其他</option></select>
+          </label>
+          <label>專案/用途<input id="project" placeholder="例：開幕、課程、材料採購"></label>
+          <label>未稅金額<input id="netAmount" type="number" min="0" step="1" placeholder="可留空"></label>
+          <label>營業稅額<input id="taxAmount" type="number" min="0" step="1" value="0"></label>
+          <label>總金額<input id="grossAmount" type="number" min="0" step="1" required></label>
+          <label>是否可列外帳/報稅
+            <select id="taxDeductible"><option value="yes">是</option><option value="no">否，僅內帳</option><option value="review">待會計確認</option></select>
+          </label>
+          <label>憑證狀態
+            <select id="voucherStatus"><option value="complete">完整</option><option value="missing">待補憑證</option><option value="photo-only">僅照片待整理</option><option value="no-doc-needed">內帳無憑證/無需補件</option><option value="review">待確認</option></select>
+          </label>
+          <label>現金流狀態
+            <select id="cashStatus"><option value="paid">已收/已付</option><option value="receivable">應收未收</option><option value="payable">應付未付</option><option value="deposit">訂金/預收預付</option></select>
+          </label>
+        </div>
+        <label>備註<textarea id="note" rows="2" placeholder="例：課程材料、租金、可否扣抵待會計確認"></textarea></label>
+        <label class="upload-box">上傳收據/發票照片或 PDF
+          <input id="receiptFile" type="file" accept="image/*,application/pdf" capture="environment">
+          <span id="fileHint">未選擇檔案</span>
+        </label>
+        <div class="form-actions"><button class="primary" type="submit">儲存</button><button type="button" id="resetFormBtn">清空</button></div>
+      </form>
+    </section>
+
+    <section class="dashboard">
+      <article class="stat"><span>外帳收入</span><strong id="sumIncome">0</strong></article>
+      <article class="stat"><span>外帳支出</span><strong id="sumExpense">0</strong></article>
+      <article class="stat"><span>外帳損益</span><strong id="sumProfit">0</strong></article>
+      <article class="stat"><span>待補/待確認</span><strong id="missingDocs">0</strong></article>
+    </section>
+
+    <section class="card" id="profitLossCard">
+      <div class="section-head"><div><h2>三套損益分析</h2><p>外帳、內帳與內外合併分開計算；合併損益每筆交易只計一次。</p></div></div>
+      <div class="profitloss-grid" id="profitLossSummary"></div>
+      <div class="table-wrap"><table id="profitLossTable"></table></div>
+    </section>
+
+    <section class="card" id="cashFlowAnalysisCard">
+      <div class="section-head">
+        <div><h2>獨立現金流分析</h2><p>依現金流狀態與付款方式分開計算；應收未收、應付未付不混入已實現現金流。</p></div>
+        <select id="cashFlowBookFilter" aria-label="現金流帳務範圍"><option value="all">全部帳務</option><option value="tax">外帳</option><option value="internal">內帳</option></select>
+      </div>
+      <div class="cashflow-summary" id="cashFlowSummary"></div>
+      <div class="cashflow-grid">
+        <div><h3>依現金流狀態</h3><div class="table-wrap"><table id="cashStatusTable"></table></div></div>
+        <div><h3>依付款方式</h3><div class="table-wrap"><table id="paymentMethodTable"></table></div></div>
+      </div>
+    </section>
+
+    <section class="card"><div class="section-head"><div><h2>月報與申報檢查</h2><p>同時顯示外帳、內帳與內外合併損益；可切換全年或單月。</p></div><button id="printBtn">列印月報</button></div><div class="table-wrap"><table id="summaryTable"></table></div></section>
+    <section class="card"><div class="section-head"><div><h2>會計科目彙總</h2><p>依外帳可列帳資料彙總。</p></div></div><div class="table-wrap"><table id="accountSummaryTable"></table></div></section>
+    <section class="card"><div class="section-head"><div><h2>流水帳</h2><p>資料保存在目前瀏覽器；點「檢視」可開啟本機附件。</p></div><div class="entry-tools"><select id="bookFilter" aria-label="帳務篩選"><option value="all">全部帳務</option><option value="tax">外帳</option><option value="internal">內帳</option><option value="review">待確認</option></select><input id="searchInput" placeholder="搜尋日期、科目、分類、對象、備註…"></div></div><div class="table-wrap"><table id="entriesTable"></table></div></section>
+  </main>
+
+  <dialog id="receiptDialog"><button id="closeDialog" class="close">×</button><div id="receiptPreview"></div></dialog>
+  <footer><p>此工具僅作記帳與憑證整理，不取代會計師或國稅局核定。外帳應以真實交易與合法憑證為準。</p></footer>
+
+  <script src="app.js"></script>
+  <script src="monthly-report.js"></script>
+  <script src="cashflow.js"></script>
+  <script src="profitloss.js"></script>
+</body>
+</html>
