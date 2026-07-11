@@ -1,9 +1,9 @@
-﻿const DB_NAME = 'hanaTaxBookDB';
-const STORE = 'receipts';
-const STORAGE_KEY = 'hanaTaxBookEntries';
-const SETTINGS_KEY = 'hanaTaxBookSettings';
-const LOCAL_META_KEY = 'hanaTaxBookLocalMeta';
-const BACKUP_META_KEY = 'hanaTaxBookBackupMeta';
+const DB_NAME = 'localAccountingDB';
+const STORE = 'localAccountingReceipts';
+const STORAGE_KEY = 'localAccountingEntries';
+const SETTINGS_KEY = 'localAccountingSettings';
+const LOCAL_META_KEY = 'localAccountingLocalMeta';
+const BACKUP_META_KEY = 'localAccountingBackupMeta';
 
 const incomeCategories = ['課程收入','調香體驗收入','商品收入','訂製服務收入','企業/品牌合作','補助/獎助收入','其他收入'];
 const expenseCategories = ['原物料/香精','容器包材','場地租金','水電瓦斯','設備器材','課程教材','行銷廣告','網站/系統/平台','交通運費','平台手續費','外包/顧問','餐飲交際','辦公雜支','稅費/規費','其他支出'];

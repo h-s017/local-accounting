@@ -49,13 +49,13 @@ https://h-s017.github.io/local-accounting/
 
 ## 資料位置
 
-目前版本沿用既有本機儲存 key，方便舊資料繼續讀取：
+目前版本使用獨立的中性本機儲存 key，不會讀取其他記帳工具留下的資料：
 
 ```text
-hanaTaxBookEntries
-hanaTaxBookSettings
-hanaTaxBookDB
-receipts
+localAccountingEntries
+localAccountingSettings
+localAccountingDB
+localAccountingReceipts
 ```
 
 這些 key 只存在使用者目前瀏覽器中。
