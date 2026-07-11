@@ -100,6 +100,7 @@ th,td{
 th{background:#f2eee6;color:#504940;font-weight:700}
 tr:last-child td{border-bottom:none}
 .pill{display:inline-block;border-radius:999px;padding:4px 9px;font-size:13.5px;background:#eee8dd}
+.cloud-ok{background:#dfeadd;color:#254229}
 .danger{color:var(--danger)}
 .link-btn{border:none;background:none;text-decoration:underline;padding:0;border-radius:0;min-height:0;font-size:15.5px}
 .profitloss-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 18px}

@@ -4,6 +4,9 @@ const STORAGE_KEY = 'localAccountingEntries';
 const SETTINGS_KEY = 'localAccountingSettings';
 const LOCAL_META_KEY = 'localAccountingLocalMeta';
 const BACKUP_META_KEY = 'localAccountingBackupMeta';
+const CLOUD_SETTINGS_KEY = 'localAccountingCloudSettings';
+const CLOUD_TABLE = 'local_accounting_books';
+const RECEIPT_BUCKET = 'local-accounting-receipts';
 
 const incomeCategories = ['課程收入','調香體驗收入','商品收入','訂製服務收入','企業/品牌合作','補助/獎助收入','其他收入'];
 const expenseCategories = ['原物料/香精','容器包材','場地租金','水電瓦斯','設備器材','課程教材','行銷廣告','網站/系統/平台','交通運費','平台手續費','外包/顧問','餐飲交際','辦公雜支','稅費/規費','其他支出'];
@@ -53,6 +56,8 @@ const fmt = new Intl.NumberFormat('zh-TW');
 let entries = [];
 let db;
 let editingId = null;
+let supabaseClient = null;
+let currentUser = null;
 
 function openDB(){
   return new Promise((resolve,reject)=>{
@@ -74,6 +79,76 @@ function saveEntriesChanged(){ saveEntries(); markLocalChanged(); }
 function saveSettings(){ localStorage.setItem(SETTINGS_KEY, JSON.stringify({bizName:$('bizName').value,bizBan:$('bizBan').value,taxMode:$('taxMode').value,yearFilter:$('yearFilter').value,bookFilter:$('bookFilter')?.value||'all'})); }
 function loadSettings(){ const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); $('bizName').value=s.bizName||''; $('bizBan').value=s.bizBan||''; $('taxMode').value=s.taxMode||'small'; $('yearFilter').value=s.yearFilter||new Date().getFullYear(); if($('bookFilter')) $('bookFilter').value=s.bookFilter||'all'; }
 
+function saveCloudSettings(){
+  localStorage.setItem(CLOUD_SETTINGS_KEY, JSON.stringify({
+    url: $('supabaseUrl').value.trim(),
+    key: $('supabaseKey').value.trim(),
+    email: $('syncEmail').value.trim()
+  }));
+}
+function loadCloudSettings(){
+  const s = JSON.parse(localStorage.getItem(CLOUD_SETTINGS_KEY) || '{}');
+  $('supabaseUrl').value = s.url || '';
+  $('supabaseKey').value = s.key || '';
+  $('syncEmail').value = s.email || '';
+}
+function updateCloudStatus(text, ok=false){
+  const el = $('cloudStatus');
+  if(!el) return;
+  el.textContent = text;
+  el.className = ok ? 'pill cloud-ok' : 'pill';
+}
+function redirectUrl(){ return `${location.origin}${location.pathname}`; }
+function createCloudClient(){
+  const url = $('supabaseUrl').value.trim();
+  const key = $('supabaseKey').value.trim();
+  if(!url || !key){ supabaseClient = null; updateCloudStatus('未設定雲端'); return null; }
+  if(!window.supabase){ updateCloudStatus('Supabase 程式未載入'); return null; }
+  supabaseClient = window.supabase.createClient(url, key, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  });
+  updateCloudStatus(currentUser ? `已登入：${currentUser.email || '帳號'}` : '已設定，未登入', !!currentUser);
+  return supabaseClient;
+}
+async function refreshCloudUser(){
+  if(!supabaseClient) return null;
+  const { data, error } = await supabaseClient.auth.getUser();
+  currentUser = error ? null : data?.user || null;
+  updateCloudStatus(currentUser ? `已登入：${currentUser.email || '帳號'}` : '已設定，未登入', !!currentUser);
+  return currentUser;
+}
+async function saveCloudConfig(){
+  saveCloudSettings();
+  createCloudClient();
+  await refreshCloudUser();
+  alert('雲端設定已儲存。');
+}
+async function sendEmailLink(){
+  const client = supabaseClient || createCloudClient();
+  if(!client) return alert('請先填 Supabase Project URL 與 publishable/anon key。');
+  const email = $('syncEmail').value.trim();
+  if(!email) return alert('請輸入登入 Email。');
+  saveCloudSettings();
+  const { error } = await client.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectUrl() } });
+  if(error) return alert('寄送登入連結失敗：' + error.message);
+  alert('已寄出登入連結。請到信箱點擊連結後，回到這個頁面同步。');
+}
+async function signOutCloud(){
+  if(!supabaseClient) return;
+  await supabaseClient.auth.signOut();
+  currentUser = null;
+  updateCloudStatus('已登出');
+}
+async function requireCloudUser(){
+  const client = supabaseClient || createCloudClient();
+  if(!client) throw new Error('尚未設定 Supabase。');
+  const { data, error } = await client.auth.getUser();
+  if(error || !data?.user) throw new Error('尚未登入。請先寄登入連結並完成登入。');
+  currentUser = data.user;
+  updateCloudStatus(`已登入：${currentUser.email || '帳號'}`, true);
+  return currentUser;
+}
+
 function listByKind(){ const k=$('kind').value; if(k==='income') return incomeCategories; if(k==='asset') return assetCategories; if(k==='transfer') return transferCategories; return expenseCategories; }
 function updateCategoryOptions(){ $('category').innerHTML = listByKind().map(x=>`<option>${x}</option>`).join(''); updateAccountOptions(); }
 function updateAccountOptions(){ const k=$('kind').value; const list=accounts.filter(a=>a.kind===k || (k==='asset' && a.kind==='asset') || (k==='transfer' && a.kind==='transfer')); $('accountCode').innerHTML=list.map(a=>`<option value="${a.code}">${a.code} ${a.name}</option>`).join(''); }
@@ -91,8 +166,9 @@ function isTaxBook(e){ return e.bookScope !== 'internal' && e.taxDeductible !== 
 function isInternalBook(e){ return e.bookScope !== 'tax'; }
 function isNoDocNeeded(e){ return e.voucherStatus==='no-doc-needed'||e.voucherStatus==='no-voucher'||e.voucherType==='內帳無憑證/無需補件'; }
 function needsVoucherReview(e){ return !isNoDocNeeded(e) && (e.voucherStatus!=='complete'||e.voucherType==='無憑證待補'||!e.receipt); }
+function safeFileName(name){ return encodeURIComponent((name || 'receipt').replace(/[\\/]/g,'-')); }
 function html(v){ return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function receiptLocation(e){ return e.receipt ? 'IndexedDB' : ''; }
+function receiptLocation(e){ return e.receipt?.cloudPath || e.cloudReceiptPath || (e.receipt ? 'IndexedDB' : ''); }
 
 function getVisibleEntries(){ const q=$('searchInput').value.trim().toLowerCase(); const scope=$('bookFilter')?.value||'all'; return entries.filter(e=>new Date(e.date).getFullYear()===selectedYear()).filter(e=>scope==='all'||(scope==='tax'&&isTaxBook(e))||(scope==='internal'&&isInternalBook(e))||(scope==='review'&&e.bookScope==='review')).filter(e=>!q||JSON.stringify(e).toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date)); }
 async function putReceipt(id,file){ if(!file) return null; const data=await file.arrayBuffer(); await putReceiptRaw(id,file.name,file.type,data); return {name:file.name,type:file.type}; }
@@ -133,6 +209,7 @@ function migrateEntry(e){
     cashStatus:e.cashStatus||'paid',
     note:e.note||'',
     receipt:e.receipt||null,
+    cloudReceiptPath:e.cloudReceiptPath||e.receipt?.cloudPath||'',
     createdAt:e.createdAt||e.date||new Date().toISOString(),
     updatedAt:e.updatedAt||e.createdAt||new Date().toISOString()
   };
@@ -153,7 +230,28 @@ function renderAccountSummary(list){ const taxList=list.filter(isTaxBook); const
 function renderEntries(list){ const rows=list.map(raw=>{ const e=migrateEntry(raw); return `<tr><td>${html(e.date)}</td><td><span class="pill">${e.kind==='income'?'收入':e.kind==='expense'?'支出':e.kind==='asset'?'資產':'移轉'}</span></td><td>${e.bookScope==='both'?'外＋內':e.bookScope==='tax'?'外帳':e.bookScope==='internal'?'內帳':'待確認'}</td><td>${html(e.accountCode)} ${html(e.accountName||accountName(e.accountCode))}</td><td>${html(e.internalTag||'-')}</td><td>${html(e.counterparty||'-')}</td><td>${html(e.voucherType)}</td><td>${money(e.grossAmount)}</td><td>${e.receipt?`<button class="link-btn" data-view="${html(e.id)}">檢視</button>`:'<span class="danger">未附</span>'}</td><td><button class="link-btn" data-edit="${html(e.id)}">編輯</button> ｜ <button class="link-btn danger" data-delete="${html(e.id)}">刪除</button></td></tr>`; }).join(''); $('entriesTable').innerHTML=`<thead><tr><th>日期</th><th>類型</th><th>帳務</th><th>會計科目</th><th>內帳標籤</th><th>對象</th><th>憑證</th><th>金額</th><th>附件</th><th>操作</th></tr></thead><tbody>${rows||'<tr><td colspan="10">尚無資料</td></tr>'}</tbody>`; }
 function render(){ const list=getVisibleEntries(); renderStats(list); renderSummary(list); renderAccountSummary(list); renderEntries(list); }
 
-async function viewReceipt(id){ const r=await getReceipt(id); if(!r){ alert('找不到附件。可能尚未上傳，或已清除瀏覽器資料。'); return; } const blob=new Blob([r.data],{type:r.type||'application/octet-stream'}); const url=URL.createObjectURL(blob); $('receiptPreview').innerHTML=r.type?.includes('pdf')?`<iframe src="${url}"></iframe>`:`<img src="${url}" alt="receipt">`; $('receiptDialog').showModal(); }
+async function viewReceipt(id){
+  let r = await getReceipt(id);
+  if(!r){
+    const e = entries.find(x => x.id === id);
+    const path = e?.cloudReceiptPath || e?.receipt?.cloudPath;
+    if(path && supabaseClient){
+      const { data, error } = await supabaseClient.storage.from(RECEIPT_BUCKET).download(path);
+      if(!error && data){
+        const buffer = await data.arrayBuffer();
+        const fileName = e.receipt?.name || path.split('/').pop() || 'receipt';
+        const type = e.receipt?.type || data.type || 'application/octet-stream';
+        await putReceiptRaw(id, fileName, type, buffer);
+        r = await getReceipt(id);
+      }
+    }
+  }
+  if(!r){ alert('找不到附件。可能尚未上傳，或已清除瀏覽器資料。'); return; }
+  const blob=new Blob([r.data],{type:r.type||'application/octet-stream'});
+  const url=URL.createObjectURL(blob);
+  $('receiptPreview').innerHTML=r.type?.includes('pdf')?`<iframe src="${url}"></iframe>`:`<img src="${url}" alt="receipt">`;
+  $('receiptDialog').showModal();
+}
 async function handleTableClick(ev){ const id=ev.target.dataset.view||ev.target.dataset.edit||ev.target.dataset.delete; if(!id) return; const e=entries.find(x=>x.id===id); if(ev.target.dataset.view) viewReceipt(id); if(ev.target.dataset.edit&&e) fillForm(e); if(ev.target.dataset.delete&&confirm('確定刪除這筆資料與本機附件？')){ entries=entries.filter(x=>x.id!==id); await deleteReceipt(id); saveEntriesChanged(); render(); } }
 function toCsvValue(v){ return '"'+String(v??'').replaceAll('"','""')+'"'; }
 function csvRows(list,mode='full'){ const headerFull=['營業人名稱','統一編號','日期','類型','帳務視圖','會計科目代碼','會計科目名稱','內帳標籤','補充分類','交易對象','對方統編','憑證類型','憑證號碼','付款方式','專案/用途','未稅金額','營業稅額','總金額','是否可列外帳','憑證狀態','現金流狀態','備註','有無附件','附件檔名','附件類型','附件儲存位置']; const headerTax=['營業人名稱','統一編號','日期','類型','會計科目代碼','會計科目名稱','交易對象','對方統編','憑證類型','憑證號碼','未稅金額','營業稅額','總金額','是否可列帳','憑證狀態','備註']; const headerInternal=['日期','類型','內帳標籤','專案/用途','補充分類','交易對象','付款方式','總金額','現金流狀態','是否列外帳','備註']; const rows=list.map(migrateEntry).filter(e=>mode==='tax'?isTaxBook(e):mode==='internal'?isInternalBook(e):true).map(e=> mode==='tax' ? [$('bizName').value,$('bizBan').value,e.date,e.kind,e.accountCode,e.accountName,e.counterparty,e.counterpartyBan,e.voucherType,e.voucherNo,e.netAmount,e.taxAmount,e.grossAmount,e.taxDeductible,e.voucherStatus,e.note] : mode==='internal' ? [e.date,e.kind,e.internalTag,e.project,e.category,e.counterparty,e.paymentMethod,e.grossAmount,e.cashStatus,e.bookScope,e.note] : [$('bizName').value,$('bizBan').value,e.date,e.kind,e.bookScope,e.accountCode,e.accountName,e.internalTag,e.category,e.counterparty,e.counterpartyBan,e.voucherType,e.voucherNo,e.paymentMethod,e.project,e.netAmount,e.taxAmount,e.grossAmount,e.taxDeductible,e.voucherStatus,e.cashStatus,e.note,e.receipt?'有':'無',e.receipt?.name||'',e.receipt?.type||'',receiptLocation(e)]); return [mode==='tax'?headerTax:mode==='internal'?headerInternal:headerFull, ...rows]; }
@@ -161,6 +259,105 @@ function exportCsv(mode='full'){ const csv='\ufeff'+csvRows(getVisibleEntries(),
 function exportJson(){ const exportedAt=new Date().toISOString(); const data={version:3,exportedAt,settings:JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}'),entries}; localStorage.setItem(BACKUP_META_KEY,JSON.stringify({exportedAt})); downloadText(JSON.stringify(data,null,2),`taxbook_backup_${exportedAt.slice(0,10)}.json`,'application/json'); alert('JSON 備份包含流水帳資料，但不包含附件影像/PDF。附件請另外保存原始檔。'); }
 function downloadText(text,filename,type){ const blob=new Blob([text],{type}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; a.click(); URL.revokeObjectURL(a.href); }
 function importJson(file){ if(!file) return; const reader=new FileReader(); reader.onload=()=>{ try{ const data=JSON.parse(reader.result); if(!Array.isArray(data.entries)) throw new Error('格式不符'); entries=data.entries.map(migrateEntry); saveEntriesChanged(); if(data.settings) localStorage.setItem(SETTINGS_KEY,JSON.stringify(data.settings)); loadSettings(); render(); alert('匯入完成。提醒：JSON 不含附件影像/PDF。'); }catch(err){ alert('匯入失敗：' + err.message); } }; reader.onerror=()=>alert('匯入失敗'); reader.readAsText(file); }
+
+async function getCloudRecord(user){
+  const { data, error } = await supabaseClient
+    .from(CLOUD_TABLE)
+    .select('data,updated_at')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if(error) throw error;
+  return data || null;
+}
+function confirmCloudOverwrite(remoteUpdatedAt, localUpdatedAt){
+  const remoteIsNewer = remoteUpdatedAt && localUpdatedAt && new Date(remoteUpdatedAt) > new Date(localUpdatedAt);
+  const msg = remoteIsNewer
+    ? `雲端資料比本機新（雲端：${fmtTime(remoteUpdatedAt)}；本機：${fmtTime(localUpdatedAt)}）。上傳會覆蓋雲端資料，仍要上傳？`
+    : `上傳會以這台裝置的資料覆蓋雲端。\n本機更新：${fmtTime(localUpdatedAt)}\n雲端更新：${fmtTime(remoteUpdatedAt)}\n確定上傳？`;
+  return confirm(msg);
+}
+function confirmLocalOverwrite(remoteUpdatedAt, localUpdatedAt){
+  const backupAt = lastBackupAt();
+  const localIsNewer = remoteUpdatedAt && localUpdatedAt && new Date(localUpdatedAt) > new Date(remoteUpdatedAt);
+  const backupLine = backupAt ? `最近 JSON 備份：${fmtTime(backupAt)}` : '尚未看到 JSON 備份紀錄，建議先按「備份 JSON」。';
+  const newerLine = localIsNewer ? '注意：本機資料比雲端新，下載會覆蓋這台裝置的新資料。' : '下載會覆蓋這台裝置目前的本機流水帳。';
+  return confirm(`${newerLine}\n${backupLine}\n\n本機更新：${fmtTime(localUpdatedAt)}\n雲端更新：${fmtTime(remoteUpdatedAt)}\n確定下載？`);
+}
+async function uploadLocalReceipts(user, payloadEntries){
+  for(const e of payloadEntries){
+    const local = await getReceipt(e.id);
+    if(!local) continue;
+    const path = `${user.id}/${e.id}/${safeFileName(local.name)}`;
+    const blob = new Blob([local.data], { type: local.type || 'application/octet-stream' });
+    const { error } = await supabaseClient.storage
+      .from(RECEIPT_BUCKET)
+      .upload(path, blob, { upsert: true, contentType: local.type || 'application/octet-stream' });
+    if(error) throw new Error(`附件上傳失敗：${local.name}｜${error.message}`);
+    e.cloudReceiptPath = path;
+    e.receipt = { ...(e.receipt || {}), name: local.name, type: local.type, cloudPath: path };
+  }
+}
+async function downloadCloudReceipts(payloadEntries){
+  const failed = [];
+  for(const e of payloadEntries){
+    const path = e.cloudReceiptPath || e.receipt?.cloudPath;
+    if(!path) continue;
+    const exists = await getReceipt(e.id);
+    if(exists) continue;
+    const { data, error } = await supabaseClient.storage.from(RECEIPT_BUCKET).download(path);
+    if(error){ failed.push(e.receipt?.name || path); continue; }
+    const buffer = await data.arrayBuffer();
+    const fileName = e.receipt?.name || path.split('/').pop() || 'receipt';
+    const type = e.receipt?.type || data.type || 'application/octet-stream';
+    await putReceiptRaw(e.id, fileName, type, buffer);
+  }
+  return failed;
+}
+async function pushCloud(){
+  try{
+    saveSettings();
+    const user = await requireCloudUser();
+    const remote = await getCloudRecord(user);
+    const localUpdatedAt = localChangedAt();
+    const remoteUpdatedAt = remote?.updated_at || remote?.data?.savedAt || '';
+    if(remote && !confirmCloudOverwrite(remoteUpdatedAt, localUpdatedAt)) return;
+    const payloadEntries = entries.map(migrateEntry);
+    await uploadLocalReceipts(user, payloadEntries);
+    const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    const payload = { settings, entries: payloadEntries, savedAt: new Date().toISOString() };
+    const { error } = await supabaseClient
+      .from(CLOUD_TABLE)
+      .upsert({ user_id: user.id, data: payload, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+    if(error) throw error;
+    entries = payloadEntries;
+    saveEntries();
+    render();
+    alert('已上傳到雲端。手機與電腦可用同一個 Email 登入後下載。');
+  }catch(err){
+    alert('雲端上傳失敗：' + err.message);
+  }
+}
+async function pullCloud(){
+  try{
+    const user = await requireCloudUser();
+    const data = await getCloudRecord(user);
+    if(!data?.data?.entries) return alert('雲端目前沒有資料。');
+    if(entries.length && !confirmLocalOverwrite(data.updated_at || data.data.savedAt || '', localChangedAt())) return;
+    entries = data.data.entries.map(migrateEntry);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    if(data.data.settings){
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(data.data.settings));
+      loadSettings();
+    }
+    const failedReceipts = await downloadCloudReceipts(entries);
+    saveEntries();
+    localStorage.setItem(LOCAL_META_KEY, JSON.stringify({ updatedAt: data.updated_at || data.data.savedAt || new Date().toISOString() }));
+    render();
+    alert(failedReceipts.length ? `已從雲端下載流水帳，但有 ${failedReceipts.length} 個附件未下載成功。` : '已從雲端下載。');
+  }catch(err){
+    alert('雲端下載失敗：' + err.message);
+  }
+}
 
 function bind(){
   $('entryForm').addEventListener('submit',handleSubmit);
@@ -177,9 +374,22 @@ function bind(){
   $('importJsonInput').addEventListener('change',e=>importJson(e.target.files[0]));
   $('printBtn').addEventListener('click',()=>window.print());
   $('closeDialog').addEventListener('click',()=>$('receiptDialog').close());
+  $('saveCloudConfigBtn').addEventListener('click',saveCloudConfig);
+  $('sendEmailLinkBtn').addEventListener('click',sendEmailLink);
+  $('pushCloudBtn').addEventListener('click',pushCloud);
+  $('pullCloudBtn').addEventListener('click',pullCloud);
+  $('signOutBtn').addEventListener('click',signOutCloud);
 }
 async function init(){
-  db=await openDB(); loadSettings(); loadEntries(); entries=entries.map(migrateEntry); saveEntries(); bind(); resetForm(); render();
+  db=await openDB(); loadSettings(); loadCloudSettings(); loadEntries(); entries=entries.map(migrateEntry); saveEntries(); bind(); resetForm(); render();
+  createCloudClient();
+  if(supabaseClient){
+    await refreshCloudUser();
+    supabaseClient.auth.onAuthStateChange((_event, session) => {
+      currentUser = session?.user || null;
+      updateCloudStatus(currentUser ? `已登入：${currentUser.email || '帳號'}` : '已設定，未登入', !!currentUser);
+    });
+  }
   if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 init().catch(err=>{ console.error(err); alert('初始化失敗，請確認瀏覽器支援 IndexedDB。'); });

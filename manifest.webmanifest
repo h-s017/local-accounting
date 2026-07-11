@@ -5,6 +5,6 @@
   "display": "standalone",
   "background_color": "#f7f5f0",
   "theme_color": "#2f3a33",
-  "description": "本機瀏覽器記帳工具，支援收入、支出、收據與發票整理。",
+  "description": "本機優先的記帳工具，可選擇使用 Supabase 在電腦與手機同步。",
   "icons": []
 }

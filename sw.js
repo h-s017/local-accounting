@@ -1,4 +1,4 @@
-const CACHE_NAME = 'local-accounting-v2';
+const CACHE_NAME = 'local-accounting-v3';
 const ASSETS = [
   './',
   './index.html',

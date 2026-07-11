@@ -11,9 +11,9 @@
 <body>
   <header class="hero">
     <div>
-      <p class="eyebrow">Local only</p>
+      <p class="eyebrow">Local + cloud sync</p>
       <h1>記帳簿</h1>
-      <p class="sub">資料只保存在目前瀏覽器。流水帳使用 localStorage，附件使用 IndexedDB；GitHub Pages 只提供程式頁面。</p>
+      <p class="sub">資料會先保存在目前瀏覽器；設定 Supabase 後，可用同一個 Email 在電腦與手機手動同步流水帳與附件。</p>
     </div>
     <div class="hero-actions">
       <button id="exportCsvBtn" class="primary">匯出完整 CSV</button>
@@ -45,7 +45,32 @@
 
     <section class="card">
       <div class="section-head">
-      <span class="pill">Local only</span>
+        <div>
+          <h2>本機優先模式</h2>
+          <p>不登入也可使用；需要跨裝置時，設定 Supabase 後再手動上傳或下載。更換瀏覽器、清除網站資料或更換裝置前，請先匯出 JSON 備份。</p>
+        </div>
+        <span class="pill" id="cloudStatus">未設定雲端</span>
+      </div>
+    </section>
+
+    <section class="card cloud-card">
+      <div class="section-head">
+        <div>
+          <h2>雲端同步</h2>
+          <p>使用 Supabase Auth、Database 與 Storage。請只填 Project URL 與 publishable/anon key，不要填 service role key。</p>
+        </div>
+      </div>
+      <div class="grid three">
+        <label>Supabase Project URL<input id="supabaseUrl" placeholder="https://your-project.supabase.co"></label>
+        <label>Publishable / anon key<input id="supabaseKey" placeholder="eyJ..."></label>
+        <label>登入 Email<input id="syncEmail" type="email" placeholder="name@example.com"></label>
+      </div>
+      <div class="form-actions cloud-actions">
+        <button id="saveCloudConfigBtn" type="button">儲存設定</button>
+        <button id="sendEmailLinkBtn" type="button">寄登入連結</button>
+        <button id="pushCloudBtn" class="primary" type="button">上傳到雲端</button>
+        <button id="pullCloudBtn" type="button">從雲端下載</button>
+        <button id="signOutBtn" type="button">登出</button>
       </div>
     </section>
 
@@ -140,6 +165,7 @@
   <dialog id="receiptDialog"><button id="closeDialog" class="close">×</button><div id="receiptPreview"></div></dialog>
   <footer><p>此工具僅作記帳與憑證整理，不取代會計師或國稅局核定。外帳應以真實交易與合法憑證為準。</p></footer>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
   <script src="monthly-report.js"></script>
   <script src="cashflow.js"></script>
